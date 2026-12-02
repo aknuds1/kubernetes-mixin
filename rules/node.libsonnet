@@ -13,6 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+local utils = import '../lib/utils.libsonnet';
+
 {
   _config+:: {
     kubeStateMetricsSelector: 'job="kube-state-metrics"',
@@ -44,7 +46,14 @@
           {
             // This rule gives the number of CPUs per node.
             record: 'node:node_num_cpu:sum',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              count by (%(clusterLabel)s, node) (
+                # Distinct CPUs: a replaced node-exporter pod's series stay for the lookback beside its successor's.
+                count by (%(clusterLabel)s, node, cpu) (
+                  %(series)s
+                )
+              )
+            ||| % ($._config { series: utils.nodeFromInfo($._config, 'node_cpu_seconds_total{mode="idle",%(nodeExporterSelector)s}' % $._config, 4) }) else |||
               count by (%(clusterLabel)s, node) (
                 node_cpu_seconds_total{mode="idle",%(nodeExporterSelector)s}
                 * on (%(clusterLabel)s, namespace, %(podLabel)s) group_left(node)
@@ -70,7 +79,13 @@
           {
             // This rule gives cpu utilization per node.
             record: 'node:node_cpu_utilization:ratio_rate5m',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              avg by (%(clusterLabel)s, node) (
+                sum without (mode) (
+                  %(series)s
+                )
+              )
+            ||| % ($._config { series: utils.nodeFromInfo($._config, 'rate(node_cpu_seconds_total{mode!="idle",mode!="iowait",mode!="steal",%(nodeExporterSelector)s}[5m])' % $._config, 4) }) else |||
               avg by (%(clusterLabel)s, node) (
                 sum without (mode) (
                   rate(node_cpu_seconds_total{mode!="idle",mode!="iowait",mode!="steal",%(nodeExporterSelector)s}[5m])

@@ -13,6 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+local utils = import '../lib/utils.libsonnet';
+
 {
   _config+:: {
     cadvisorSelector: 'job="cadvisor"',
@@ -29,7 +31,11 @@
             // more useable in dashboards.  Also, allows us to do things like
             // quantile_over_time(...) which would otherwise not be possible.
             record: 'node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              sum by (%(clusterLabel)s, namespace, pod, container, node) (
+                %(series)s
+              )
+            ||| % ($._config { series: utils.nodeFromInfo($._config, 'rate(container_cpu_usage_seconds_total{%(cadvisorSelector)s, image!=""}[5m])' % $._config, 2) }) else |||
               sum by (%(clusterLabel)s, namespace, pod, container) (
                 rate(container_cpu_usage_seconds_total{%(cadvisorSelector)s, image!=""}[5m])
               ) * on (%(clusterLabel)s, namespace, pod) group_left(node) topk by (%(clusterLabel)s, namespace, pod) (
@@ -39,7 +45,11 @@
           },
           {
             record: 'node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              sum by (%(clusterLabel)s, namespace, pod, container, node) (
+                %(series)s
+              )
+            ||| % ($._config { series: utils.nodeFromInfo($._config, 'irate(container_cpu_usage_seconds_total{%(cadvisorSelector)s, image!=""}[5m])' % $._config, 2) }) else |||
               sum by (%(clusterLabel)s, namespace, pod, container) (
                 irate(container_cpu_usage_seconds_total{%(cadvisorSelector)s, image!=""}[5m])
               ) * on (%(clusterLabel)s, namespace, pod) group_left(node) topk by (%(clusterLabel)s, namespace, pod) (
@@ -54,7 +64,9 @@
         rules: [
           {
             record: 'node_namespace_pod_container:container_memory_working_set_bytes',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              %(series)s
+            ||| % { series: utils.nodeFromInfo($._config, 'container_memory_working_set_bytes{%(cadvisorSelector)s, image!=""}' % $._config) } else |||
               container_memory_working_set_bytes{%(cadvisorSelector)s, image!=""}
               * on (%(clusterLabel)s, namespace, pod) group_left(node) topk by(%(clusterLabel)s, namespace, pod) (1,
                 max by(%(clusterLabel)s, namespace, pod, node) (kube_pod_info{node!=""})
@@ -68,7 +80,9 @@
         rules: [
           {
             record: 'node_namespace_pod_container:container_memory_rss',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              %(series)s
+            ||| % { series: utils.nodeFromInfo($._config, 'container_memory_rss{%(cadvisorSelector)s, image!=""}' % $._config) } else |||
               container_memory_rss{%(cadvisorSelector)s, image!=""}
               * on (%(clusterLabel)s, namespace, pod) group_left(node) topk by(%(clusterLabel)s, namespace, pod) (1,
                 max by(%(clusterLabel)s, namespace, pod, node) (kube_pod_info{node!=""})
@@ -82,7 +96,9 @@
         rules: [
           {
             record: 'node_namespace_pod_container:container_memory_cache',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              %(series)s
+            ||| % { series: utils.nodeFromInfo($._config, 'container_memory_cache{%(cadvisorSelector)s, image!=""}' % $._config) } else |||
               container_memory_cache{%(cadvisorSelector)s, image!=""}
               * on (%(clusterLabel)s, namespace, pod) group_left(node) topk by(%(clusterLabel)s, namespace, pod) (1,
                 max by(%(clusterLabel)s, namespace, pod, node) (kube_pod_info{node!=""})
@@ -96,7 +112,9 @@
         rules: [
           {
             record: 'node_namespace_pod_container:container_memory_swap',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              %(series)s
+            ||| % { series: utils.nodeFromInfo($._config, 'container_memory_swap{%(cadvisorSelector)s, image!=""}' % $._config) } else |||
               container_memory_swap{%(cadvisorSelector)s, image!=""}
               * on (%(clusterLabel)s, namespace, pod) group_left(node) topk by(%(clusterLabel)s, namespace, pod) (1,
                 max by(%(clusterLabel)s, namespace, pod, node) (kube_pod_info{node!=""})

@@ -79,10 +79,10 @@ dev-down:
 	kind delete cluster --name kubernetes-mixin
 
 clean-alerts:
-	rm -f prometheus_alerts.yaml
+	rm -f prometheus_alerts.yaml prometheus_alerts_info.yaml
 
 clean-rules:
-	rm -f prometheus_rules.yaml
+	rm -f prometheus_rules.yaml prometheus_rules_info.yaml
 
 clean-dashboards:
 	rm -f $(OUT_DIR)/*.json*
@@ -92,7 +92,7 @@ clean-dashboards:
 DASHBOARD_SOURCES = $(shell find $(SRC_DIR) -name '*.libsonnet' 2>/dev/null)
 
 .PHONY: generate
-generate: prometheus_alerts.yaml prometheus_rules.yaml $(OUT_DIR)/.dashboards-generated $(METRICS_FILE)
+generate: prometheus_alerts.yaml prometheus_rules.yaml prometheus_alerts_info.yaml prometheus_rules_info.yaml $(OUT_DIR)/.dashboards-generated $(METRICS_FILE)
 
 $(JSONNET_VENDOR): $(JB_BIN) jsonnetfile.json
 	$(JB_BIN) install
@@ -114,6 +114,15 @@ prometheus_alerts.yaml: $(JSONNET_BIN) mixin.libsonnet lib/alerts.jsonnet alerts
 
 prometheus_rules.yaml: $(JSONNET_BIN) mixin.libsonnet lib/rules.jsonnet rules/*.libsonnet
 	@$(JSONNET_BIN) -J vendor -S lib/rules.jsonnet > $@
+
+# The alerts and rules with useInfoForNodes, for their tests, and to load as they are.
+INFO_MIXIN='(import "mixin.libsonnet") + { _config+:: { useInfoForNodes: true } }'
+
+prometheus_alerts_info.yaml: $(JSONNET_BIN) mixin.libsonnet config.libsonnet lib/utils.libsonnet alerts/*.libsonnet
+	@$(JSONNET_BIN) -J vendor -S -e 'std.manifestYamlDoc(('$(INFO_MIXIN)').prometheusAlerts)' > $@
+
+prometheus_rules_info.yaml: $(JSONNET_BIN) mixin.libsonnet config.libsonnet lib/utils.libsonnet rules/*.libsonnet
+	@$(JSONNET_BIN) -J vendor -S -e 'std.manifestYamlDoc(('$(INFO_MIXIN)').prometheusRules)' > $@
 
 $(OUT_DIR)/.dashboards-generated: $(JSONNET_BIN) $(JSONNET_VENDOR) mixin.libsonnet lib/dashboards.jsonnet $(DASHBOARD_SOURCES)
 	@mkdir -p $(OUT_DIR)
@@ -181,9 +190,11 @@ config-test: $(JSONNET_BIN) $(JSONNET_VENDOR)
 	@$(JSONNET_BIN) -J vendor tests/config-test.jsonnet > /dev/null
 
 .PHONY: test
-test: $(PROMTOOL_BIN) config-test prometheus_alerts.yaml prometheus_rules.yaml
+test: $(PROMTOOL_BIN) config-test prometheus_alerts.yaml prometheus_rules.yaml prometheus_alerts_info.yaml prometheus_rules_info.yaml
 	@cd scripts && go test ./metrics
 	@$(PROMTOOL_BIN) test rules tests/*.yaml
+	@# info() is experimental in Prometheus.
+	@$(PROMTOOL_BIN) --enable-feature=promql-experimental-functions test rules tests/info/*.yaml
 
 $(BIN_DIR):
 	mkdir -p $(BIN_DIR)

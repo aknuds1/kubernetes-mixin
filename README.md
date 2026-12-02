@@ -255,6 +255,34 @@ Kubernetes-mixin can support dashboards across multiple clusters. You need eithe
     clusterLabel: '<your cluster label>',
 ```
 
+## Nodes from OpenTelemetry resources with `info()`
+
+When metrics are sent over OTLP, each series' resource can carry the node the series came from, as the attribute `k8s.node.name`. The mixin can then take the node from there, with PromQL's [`info()`](https://prometheus.io/docs/prometheus/latest/querying/functions/#info), rather than by joining kube-state-metrics' `kube_pod_info` or the kubelet's `kubelet_node_name`:
+
+```jsonnet
+    useInfoForNodes: true,
+    // The data label with the node, if your OTLP translation names it otherwise.
+    infoNodeLabel: 'k8s_node_name',
+```
+
+That changes these rules and alerts:
+
+- the cAdvisor recording rules `node_namespace_pod_container:*`;
+- `node:node_num_cpu:sum` and `node:node_cpu_utilization:ratio_rate5m`;
+- the kubelet's `node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile`;
+- the alerts `KubeletTooManyPods` and `KubeNodeEviction`.
+
+They still give the node as the label `node`, so the dashboards and the other alerts work unchanged. They drop a series whose resource has no node, as the joins drop one that `kube_pod_info` has no node for. They differ from the joins in two ways:
+
+- **A series takes the node of its own resource,** so it doesn't depend on kube-state-metrics. A series keeps its node whenever `kube_pod_info` lacks its pod, as when kube-state-metrics is missing a shard.
+- **`node:node_num_cpu:sum` counts each node's distinct CPUs.** Over OTLP, nothing marks a stopped series stale. So while a node's node-exporter pod is replaced, the old pod's series stay visible for the lookback beside the new pod's.
+
+The joins between kube-state-metrics' series stay as they are. `info()` gives the resource of what sent a series, and kube-state-metrics' series describe other objects than kube-state-metrics.
+
+`info()` is experimental in Prometheus, behind `--enable-feature=promql-experimental-functions`. Prometheus finds a series' resource in `target_info`, which its OTLP receiver writes with the series' `job` and `instance` and the resource's attributes as labels.
+
+`make generate` renders the rules and alerts with the switch on as `prometheus_rules_info.yaml` and `prometheus_alerts_info.yaml`, and `make test` runs their tests in `tests/info`.
+
 ## Customising the mixin
 
 Kubernetes-mixin allows you to override the selectors used for various jobs, to match those used in your Prometheus set. You can also customize the dashboard names and add grafana tags.

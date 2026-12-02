@@ -13,6 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+local utils = import '../lib/utils.libsonnet';
+
 {
   _config+:: {
     kubeletSelector: 'job="kubelet"',
@@ -25,7 +27,14 @@
         rules: [
           {
             record: 'node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              histogram_quantile(
+                %(quantile)s,
+                sum by (%(clusterLabel)s, instance, le, node) (
+                  %(series)s
+                )
+              )
+            ||| % ({ quantile: quantile, series: utils.nodeFromInfo($._config, 'rate(kubelet_pleg_relist_duration_seconds_bucket{%(kubeletSelector)s}[5m])' % $._config, 4) } + $._config) else |||
               histogram_quantile(
                 %(quantile)s,
                 sum(rate(kubelet_pleg_relist_duration_seconds_bucket{%(kubeletSelector)s}[5m])) by (%(clusterLabel)s, instance, le)

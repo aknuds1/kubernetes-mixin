@@ -95,7 +95,15 @@ local utils = import '../lib/utils.libsonnet';
             alert: 'KubeletTooManyPods',
             // Some node has a capacity of 1 like AWS's Fargate and only exists while a pod is running on it.
             // We have to ignore this special node in the KubeletTooManyPods alert.
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              max by (%(clusterLabel)s, instance, node) (
+                %(series)s
+              )
+              / on (%(clusterLabel)s, node) group_left()
+              max by (%(clusterLabel)s, node) (
+                kube_node_status_capacity{%(kubeStateMetricsSelector)s, resource="pods"} != 1
+              ) > 0.95
+            ||| % ($._config { series: utils.nodeFromInfo($._config, 'kubelet_running_pods{%(kubeletSelector)s} > 1' % $._config, 2) }) else |||
               (
                 max by (%(clusterLabel)s, instance) (
                   kubelet_running_pods{%(kubeletSelector)s} > 1
@@ -141,7 +149,12 @@ local utils = import '../lib/utils.libsonnet';
           },
           {
             alert: 'KubeNodeEviction',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              sum by (%(clusterLabel)s, eviction_signal, instance, node) (
+                %(series)s
+              )
+              > %(KubeNodeEvictionRateThreshold)s
+            ||| % ($._config { series: utils.nodeFromInfo($._config, 'rate(kubelet_evictions{%(kubeletSelector)s}[15m])' % $._config, 2) }) else |||
               sum(rate(kubelet_evictions{%(kubeletSelector)s}[15m])) by(%(clusterLabel)s, eviction_signal, instance)
               * on (%(clusterLabel)s, instance) group_left(node)
               max by (%(clusterLabel)s, instance, node) (
