@@ -164,3 +164,27 @@ tests:
         summary: "Node is evicting pods."
         description: "Node node-1 is evicting Pods due to memory.available.  Eviction occurs when eviction thresholds are crossed, typically caused by Pods exceeding RAM/ephemeral-storage limits."
         runbook_url: https://github.com/kubernetes-sigs/kubernetes-mixin/tree/master/runbook.md#alert-name-kubenodeeviction
+
+# The node from the kubelet's resource, rather than from kubelet_node_name, which the case has none of.
+- name: KubeletPodStartUpLatencyHigh names the node from the kubelet's resource
+  interval: 1m
+  input_series:
+  - series: 'target_info{job="kubelet", instance="10.0.0.1:10250", k8s_node_name="node-1"}'
+    values: '1x16'
+  - series: 'kubelet_pod_worker_duration_seconds_bucket{cluster="kubernetes", job="kubelet", instance="10.0.0.1:10250", le="+Inf"}'
+    values: '0+1x16'
+  - series: 'kubelet_pod_worker_duration_seconds_bucket{cluster="kubernetes", job="kubelet", instance="10.0.0.1:10250", le="99"}'
+    values: '0+1x16'
+  alert_rule_test:
+  - eval_time: 16m
+    alertname: KubeletPodStartUpLatencyHigh
+    exp_alerts:
+    - exp_labels:
+        cluster: kubernetes
+        instance: 10.0.0.1:10250
+        node: node-1
+        severity: warning
+      exp_annotations:
+        summary: "Kubelet Pod startup latency is too high."
+        description: "Kubelet Pod startup 99th percentile latency is 98.01 seconds on node node-1."
+        runbook_url: https://github.com/kubernetes-sigs/kubernetes-mixin/tree/master/runbook.md#alert-name-kubeletpodstartuplatencyhigh

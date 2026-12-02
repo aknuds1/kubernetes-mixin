@@ -191,7 +191,14 @@ local utils = import '../lib/utils.libsonnet';
           },
           {
             alert: 'KubeletPodStartUpLatencyHigh',
-            expr: |||
+            expr: if $._config.useInfoForNodes then |||
+              histogram_quantile(0.99,
+                sum by (%(clusterLabel)s, instance, le, node) (
+                  %(series)s
+                )
+              )
+              > 60
+            ||| % ($._config { series: utils.nodeFromInfo($._config, 'topk by (%(clusterLabel)s, instance, le, operation_type) (1, rate(kubelet_pod_worker_duration_seconds_bucket{%(kubeletSelector)s}[5m]))' % $._config, 4) }) else |||
               histogram_quantile(0.99,
                 sum by (%(clusterLabel)s, instance, le) (
                   topk by (%(clusterLabel)s, instance, le, operation_type) (1,

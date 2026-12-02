@@ -270,12 +270,12 @@ That changes these rules and alerts:
 - the cAdvisor recording rules `node_namespace_pod_container:*`;
 - `node:node_num_cpu:sum` and `node:node_cpu_utilization:ratio_rate5m`;
 - the kubelet's `node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile`;
-- the alerts `KubeletTooManyPods` and `KubeNodeEviction`.
+- the alerts `KubeletTooManyPods`, `KubeNodeEviction` and `KubeletPodStartUpLatencyHigh`.
 
 They still give the node as the label `node`, so the dashboards and the other alerts work unchanged. They drop a series whose resource has no node, as the joins drop one that `kube_pod_info` has no node for. They differ from the joins in two ways:
 
 - **A series takes the node of its own resource,** so it doesn't depend on kube-state-metrics. A series keeps its node whenever `kube_pod_info` lacks its pod, as when kube-state-metrics is missing a shard.
-- **`node:node_num_cpu:sum` counts each node's distinct CPUs.** Over OTLP, nothing marks a stopped series stale. So while a node's node-exporter pod is replaced, the old pod's series stay visible for the lookback beside the new pod's.
+- **`node:node_num_cpu:sum` counts each node's distinct CPUs.** Over OTLP, nothing marks a stopped series stale, so while a node's node-exporter pod is replaced, the old pod's series stay visible for the lookback beside the new pod's.
 
 The joins between kube-state-metrics' series stay as they are. `info()` gives the resource of what sent a series, and kube-state-metrics' series describe other objects than kube-state-metrics.
 
