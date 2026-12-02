@@ -423,7 +423,7 @@ tests:
   input_series:
   - series: 'kubelet_running_pods{cluster="kubernetes", instance="10.0.0.0", job="kubelet"}'
     values: '3x15'
-  - series: 'kubelet_node_name{cluster="kubernetes", instance="10.0.0.0", node="node0", job="kubelet"}'
+  - series: 'target_info{instance="10.0.0.0", job="kubelet", k8s_node_name="node0"}'
     values: '1x15'
   - series: 'kube_node_status_capacity{cluster="kubernetes", node="node0", job="kube-state-metrics", resource="pods", unit="integer"}'
     values: '3x15'
@@ -436,7 +436,7 @@ tests:
     - exp_labels:
         cluster: kubernetes
         instance: 10.0.0.0
-        node: node0
+        k8s_node_name: node0
         severity: info
       exp_annotations:
         summary: "Kubelet is running at capacity."
@@ -448,13 +448,13 @@ tests:
   input_series:
   - series: 'kubelet_running_pods{cluster="kubernetes", instance="node0", job="kubelet"}'
     values: '3x15'
-  - series: 'kubelet_node_name{cluster="kubernetes", instance="node0", node="node0", job="kubelet"}'
+  - series: 'target_info{instance="node0", job="kubelet", k8s_node_name="node0"}'
     values: '1x15'
   - series: 'kube_node_status_capacity{cluster="kubernetes", node="node0", job="kube-state-metrics", resource="pods", unit="integer"}'
     values: '6x15'
   - series: 'kubelet_running_pods{cluster="kubernetes", instance="node1", job="kubelet"}'
     values: '3x15'
-  - series: 'kubelet_node_name{cluster="kubernetes", instance="node1", node="node1", job="kubelet"}'
+  - series: 'target_info{instance="node1", job="kubelet", k8s_node_name="node1"}'
     values: '1x15'
   - series: 'kube_node_status_capacity{cluster="kubernetes", node="node1", job="kube-state-metrics", resource="pods", unit="integer"}'
     values: '3x15'
@@ -467,7 +467,7 @@ tests:
     - exp_labels:
         cluster: kubernetes
         instance: node1
-        node: node1
+        k8s_node_name: node1
         severity: info
       exp_annotations:
         summary: "Kubelet is running at capacity."
@@ -591,7 +591,8 @@ tests:
     values: '1+0x10'
   - series: 'kubelet_pleg_relist_duration_seconds_bucket{job="kubelet", le="+Inf", cluster="kubernetes",instance="10.0.2.15:10250"}'
     values: '30+1x10'
-  - series: 'kubelet_node_name{endpoint="https-metrics",cluster="kubernetes",instance="10.0.2.15:10250",job="kubelet",namespace="kube-system",node="minikube",service="kubelet"}'
+  # The kubelet's resource, which has its node.
+  - series: 'target_info{instance="10.0.2.15:10250",job="kubelet",k8s_node_name="minikube"}'
     values: '1 1 1 1 1 1 1 1 1 1'
   alert_rule_test:
   - eval_time: 10m
@@ -600,7 +601,7 @@ tests:
     - exp_labels:
         cluster: "kubernetes"
         instance: 10.0.2.15:10250
-        node: minikube
+        k8s_node_name: minikube
         quantile: 0.99
         severity: warning
       exp_annotations:
@@ -707,9 +708,9 @@ tests:
   input_series:
   # This metric only appears with non-zero values, meaning the transition from 0 --> 1 doesn't trigger an alert
   # However, since that's undesired behavior it'd be kinda pointless to test for it, even though it's expected.
-  - series: 'kubelet_evictions{eviction_signal="memory.available",endpoint="https-main",cluster="kubernetes",instance="10.0.2.15:10250",job="kubelet",namespace="monitoring",node="minikube",pod="kube-state-metrics-b894d84cc-d6htw",service="kube-state-metrics"}'
+  - series: 'kubelet_evictions{eviction_signal="memory.available",endpoint="https-main",cluster="kubernetes",instance="10.0.2.15:10250",job="kubelet",namespace="monitoring",pod="kube-state-metrics-b894d84cc-d6htw",service="kube-state-metrics"}'
     values: '1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 3 3 3 3 3'
-  - series: 'kubelet_node_name{cluster="kubernetes", instance="10.0.2.15:10250", node="minikube", job="kubelet"}'
+  - series: 'target_info{instance="10.0.2.15:10250", job="kubelet", k8s_node_name="minikube"}'
     values: '1x20'
   alert_rule_test:
   - eval_time: 18m
@@ -718,7 +719,7 @@ tests:
     - exp_labels:
         eviction_signal: memory.available
         cluster: kubernetes
-        node: minikube
+        k8s_node_name: minikube
         instance: 10.0.2.15:10250
         severity: info
       exp_annotations:
@@ -726,66 +727,75 @@ tests:
         description: 'Node minikube is evicting Pods due to memory.available.  Eviction occurs when eviction thresholds are crossed, typically caused by Pods exceeding RAM/ephemeral-storage limits.'
         runbook_url: 'https://github.com/kubernetes-sigs/kubernetes-mixin/tree/master/runbook.md#alert-name-kubenodeeviction'
 
-# Verify that node:node_num_cpu:sum triggers no many-to-many errors.
+# node:node_num_cpu:sum counts each node's CPUs from the resources of its node-exporter pods, and drops a pod whose
+# resource has no node.
 - interval: 1m
   input_series:
-  - series: 'node_cpu_seconds_total{cpu="0",endpoint="https",instance="instance1",job="node-exporter",mode="idle",cluster="kubernetes",namespace="openshift-monitoring",pod="node-exporter-1",service="node-exporter"}'
+  - series: 'target_info{instance="instance1",job="node-exporter",k8s_node_name="node-1"}'
     values: '1 1'
-  - series: 'node_cpu_seconds_total{cpu="1",endpoint="https",instance="instance1",job="node-exporter",mode="idle",cluster="kubernetes",namespace="openshift-monitoring",pod="node-exporter-1",service="node-exporter"}'
+  - series: 'target_info{instance="instance2",job="node-exporter",k8s_node_name="node-2"}'
     values: '1 1'
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="openshift-monitoring",node="node-1",pod="node-exporter-1",job="kube-state-metrics",instance="10.129.2.7:8443"}'
+  - series: 'target_info{instance="instance3",job="node-exporter"}'
     values: '1 1'
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="openshift-monitoring",node="node-1",pod="alertmanager-0",job="kube-state-metrics",instance="10.129.2.7:8443"}'
-    values: '1 stale'
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="openshift-monitoring",node="node-2",pod="alertmanager-0",job="kube-state-metrics",instance="10.129.2.7:8443"}'
+  - series: 'node_cpu_seconds_total{cpu="0",instance="instance1",job="node-exporter",mode="idle",cluster="kubernetes"}'
+    values: '1 1'
+  - series: 'node_cpu_seconds_total{cpu="1",instance="instance1",job="node-exporter",mode="idle",cluster="kubernetes"}'
+    values: '1 1'
+  - series: 'node_cpu_seconds_total{cpu="0",instance="instance2",job="node-exporter",mode="idle",cluster="kubernetes"}'
+    values: '1 1'
+  - series: 'node_cpu_seconds_total{cpu="0",instance="instance3",job="node-exporter",mode="idle",cluster="kubernetes"}'
     values: '1 1'
   promql_expr_test:
-  - eval_time: 0m
-    expr: node:node_num_cpu:sum
-    exp_samples:
-    - value: 2
-      labels: 'node:node_num_cpu:sum{cluster="kubernetes",node="node-1"}'
   - eval_time: 1m
     expr: node:node_num_cpu:sum
     exp_samples:
     - value: 2
-      labels: 'node:node_num_cpu:sum{cluster="kubernetes",node="node-1"}'
+      labels: 'node:node_num_cpu:sum{cluster="kubernetes",k8s_node_name="node-1"}'
+    - value: 1
+      labels: 'node:node_num_cpu:sum{cluster="kubernetes",k8s_node_name="node-2"}'
 
-# Verify that node:node_num_cpu:sum doesn't trigger many-to-many errors when
-# node_namespace_pod:kube_pod_info: has duplicate entries for the same
-# (namespace,pod) tuple. This can happen when Prometheus is restarted because
-# it didn't add stale markers to the "old" series on shutdown.
+# Over OTLP nothing marks a stopped series stale, so while a node's node-exporter pod is replaced, the old pod's series
+# stay visible for the lookback beside the new pod's, with the same CPUs. node:node_num_cpu:sum counts them once.
 - interval: 1m
   input_series:
-  - series: 'node_cpu_seconds_total{cpu="0",endpoint="https",instance="instance1",job="node-exporter",mode="idle",cluster="kubernetes",namespace="openshift-monitoring",pod="node-exporter-1",service="node-exporter"}'
-    values: '1 1'
-  - series: 'node_cpu_seconds_total{cpu="0",endpoint="https",instance="instance2",job="node-exporter",mode="idle",cluster="kubernetes",namespace="openshift-monitoring",pod="node-exporter-2",service="node-exporter"}'
-    values: '1 1'
-  - series: 'node_namespace_pod:kube_pod_info:{cluster="kubernetes",node="node-1",namespace="openshift-monitoring",pod="node-exporter-1"}'
-    values: '1 1'
-  - series: 'node_namespace_pod:kube_pod_info:{cluster="kubernetes",node="node-2",namespace="openshift-monitoring",pod="node-exporter-2"}'
-    values: '1 1'
-  # series for the "old" prometheus instance.
-  - series: 'node_namespace_pod:kube_pod_info:{cluster="kubernetes",node="node-1",namespace="openshift-monitoring",pod="prometheus-0"}'
-    values: '1'
-  # series for the "new" prometheus instance.
-  - series: 'node_namespace_pod:kube_pod_info:{cluster="kubernetes",node="node-2",namespace="openshift-monitoring",pod="prometheus-0"}'
-    values: 'stale 1'
+  - series: 'target_info{instance="instance1",job="node-exporter",k8s_node_name="node-1"}'
+    values: '1x5'
+  - series: 'target_info{instance="instance2",job="node-exporter",k8s_node_name="node-1"}'
+    values: '_x4 1x6'
+  - series: 'node_cpu_seconds_total{cpu="0",instance="instance1",job="node-exporter",mode="idle",cluster="kubernetes"}'
+    values: '0+60x5'
+  - series: 'node_cpu_seconds_total{cpu="1",instance="instance1",job="node-exporter",mode="idle",cluster="kubernetes"}'
+    values: '0+60x5'
+  - series: 'node_cpu_seconds_total{cpu="0",instance="instance2",job="node-exporter",mode="idle",cluster="kubernetes"}'
+    values: '_x4 0+60x6'
+  - series: 'node_cpu_seconds_total{cpu="1",instance="instance2",job="node-exporter",mode="idle",cluster="kubernetes"}'
+    values: '_x4 0+60x6'
   promql_expr_test:
-  - eval_time: 0m
+  # Both pods' series are visible: the old pod's last sample is a minute old.
+  - eval_time: 6m
     expr: node:node_num_cpu:sum
     exp_samples:
-    - value: 1
-      labels: 'node:node_num_cpu:sum{cluster="kubernetes",node="node-1"}'
-    - value: 1
-      labels: 'node:node_num_cpu:sum{cluster="kubernetes",node="node-2"}'
-  - eval_time: 1m
-    expr: node:node_num_cpu:sum
+    - value: 2
+      labels: 'node:node_num_cpu:sum{cluster="kubernetes",k8s_node_name="node-1"}'
+
+# node:node_cpu_utilization:ratio_rate5m takes the node from node-exporter's resource.
+- interval: 1m
+  input_series:
+  - series: 'target_info{instance="instance1",job="node-exporter",k8s_node_name="node-1"}'
+    values: '1x10'
+  # CPU 0 is busy for three quarters of the time, in two modes, and CPU 1 for a tenth.
+  - series: 'node_cpu_seconds_total{cpu="0",instance="instance1",job="node-exporter",mode="user",cluster="kubernetes"}'
+    values: '0+30x10'
+  - series: 'node_cpu_seconds_total{cpu="0",instance="instance1",job="node-exporter",mode="system",cluster="kubernetes"}'
+    values: '0+15x10'
+  - series: 'node_cpu_seconds_total{cpu="1",instance="instance1",job="node-exporter",mode="user",cluster="kubernetes"}'
+    values: '0+6x10'
+  promql_expr_test:
+  - eval_time: 10m
+    expr: node:node_cpu_utilization:ratio_rate5m
     exp_samples:
-    - value: 1
-      labels: 'node:node_num_cpu:sum{cluster="kubernetes",node="node-1"}'
-    - value: 1
-      labels: 'node:node_num_cpu:sum{cluster="kubernetes",node="node-2"}'
+    - value: 0.425
+      labels: 'node:node_cpu_utilization:ratio_rate5m{cluster="kubernetes",k8s_node_name="node-1"}'
 
 - interval: 1m
   input_series:
@@ -864,111 +874,96 @@ tests:
   input_series:
   - series: 'container_cpu_usage_seconds_total{container="alertmanager",cpu="total",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-0",service="kubelet"}'
     values: '0+3x5'
-  - series: 'container_cpu_usage_seconds_total{container="alertmanager",cpu="total",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
+  - series: 'container_cpu_usage_seconds_total{container="alertmanager",cpu="total",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance2",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
     values: '0+3x5'
-  # Duplicate timeseries from different instances.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance1"}'
+  # The kubelets' resources: one with its node, and one without, whose pod is dropped.
+  - series: 'target_info{job="cadvisor",instance="instance1",k8s_node_name="node1"}'
     values: '1+0x5'
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance2"}'
-    values: '1+0x5'
-  # Missing node label.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",job="kube-state-metrics",instance="instance1"}'
+  - series: 'target_info{job="cadvisor",instance="instance2"}'
     values: '1+0x5'
   promql_expr_test:
   - eval_time: 5m
     expr: node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate
     exp_samples:
     - value: 5.0e-2
-      labels: 'node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate{cluster="kubernetes",namespace="monitoring", pod="alertmanager-main-0", container="alertmanager",node="node1"}'
+      labels: 'node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate{cluster="kubernetes",namespace="monitoring", pod="alertmanager-main-0", container="alertmanager",k8s_node_name="node1"}'
   - eval_time: 5m
     expr: node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m
     exp_samples:
     - value: 5.0e-2
-      labels: 'node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster="kubernetes",namespace="monitoring", pod="alertmanager-main-0", container="alertmanager",node="node1"}'
+      labels: 'node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster="kubernetes",namespace="monitoring", pod="alertmanager-main-0", container="alertmanager",k8s_node_name="node1"}'
 
 - interval: 1m
   input_series:
   - series: 'container_memory_working_set_bytes{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-0",service="kubelet"}'
     values: '1000+0x5'
-  - series: 'container_memory_working_set_bytes{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
+  - series: 'container_memory_working_set_bytes{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance2",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
     values: '1000+0x5'
-  # Duplicate timeseries from different instances.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance1"}'
+  # The kubelets' resources: one with its node, and one without, whose pod is dropped.
+  - series: 'target_info{job="cadvisor",instance="instance1",k8s_node_name="node1"}'
     values: '1+0x5'
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance2"}'
-    values: '1+0x5'
-  # Missing node label.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",job="kube-state-metrics",instance="instance1"}'
+  - series: 'target_info{job="cadvisor",instance="instance2"}'
     values: '1+0x5'
   promql_expr_test:
   - eval_time: 5m
     expr: node_namespace_pod_container:container_memory_working_set_bytes
     exp_samples:
     - value: 1.0e+3
-      labels: 'node_namespace_pod_container:container_memory_working_set_bytes{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",service="kubelet"}'
+      labels: 'node_namespace_pod_container:container_memory_working_set_bytes{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",k8s_node_name="node1",pod="alertmanager-main-0",service="kubelet"}'
 
 - interval: 1m
   input_series:
   - series: 'container_memory_rss{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-0",service="kubelet"}'
     values: '1000+0x5'
-  - series: 'container_memory_rss{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
+  - series: 'container_memory_rss{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance2",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
     values: '1000+0x5'
-  # Duplicate timeseries from different instances.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance1"}'
+  # The kubelets' resources: one with its node, and one without, whose pod is dropped.
+  - series: 'target_info{job="cadvisor",instance="instance1",k8s_node_name="node1"}'
     values: '1+0x5'
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance2"}'
-    values: '1+0x5'
-  # Missing node label.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",job="kube-state-metrics",instance="instance1"}'
+  - series: 'target_info{job="cadvisor",instance="instance2"}'
     values: '1+0x5'
   promql_expr_test:
   - eval_time: 5m
     expr: node_namespace_pod_container:container_memory_rss
     exp_samples:
     - value: 1.0e+3
-      labels: 'node_namespace_pod_container:container_memory_rss{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",service="kubelet"}'
+      labels: 'node_namespace_pod_container:container_memory_rss{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",k8s_node_name="node1",pod="alertmanager-main-0",service="kubelet"}'
 
 - interval: 1m
   input_series:
   - series: 'container_memory_cache{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-0",service="kubelet"}'
     values: '1000+0x5'
-  - series: 'container_memory_cache{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
+  - series: 'container_memory_cache{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance2",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
     values: '1000+0x5'
-  # Duplicate timeseries from different instances.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance1"}'
+  # The kubelets' resources: one with its node, and one without, whose pod is dropped.
+  - series: 'target_info{job="cadvisor",instance="instance1",k8s_node_name="node1"}'
     values: '1+0x5'
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance2"}'
-    values: '1+0x5'
-  # Missing node label.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",job="kube-state-metrics",instance="instance1"}'
+  - series: 'target_info{job="cadvisor",instance="instance2"}'
     values: '1+0x5'
   promql_expr_test:
   - eval_time: 5m
     expr: node_namespace_pod_container:container_memory_cache
     exp_samples:
     - value: 1.0e+3
-      labels: 'node_namespace_pod_container:container_memory_cache{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",service="kubelet"}'
+      labels: 'node_namespace_pod_container:container_memory_cache{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",k8s_node_name="node1",pod="alertmanager-main-0",service="kubelet"}'
 
 - interval: 1m
   input_series:
   - series: 'container_memory_swap{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-0",service="kubelet"}'
     values: '1000+0x5'
-  - series: 'container_memory_swap{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
+  - series: 'container_memory_swap{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance2",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",service="kubelet"}'
     values: '1000+0x5'
-  # Duplicate timeseries from different instances.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance1"}'
+  # The kubelets' resources: one with its node, and one without, whose pod is dropped.
+  - series: 'target_info{job="cadvisor",instance="instance1",k8s_node_name="node1"}'
     values: '1+0x5'
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",job="kube-state-metrics",instance="instance2"}'
-    values: '1+0x5'
-  # Missing node label.
-  - series: 'kube_pod_info{cluster="kubernetes",namespace="monitoring",pod="alertmanager-main-1",job="kube-state-metrics",instance="instance1"}'
+  - series: 'target_info{job="cadvisor",instance="instance2"}'
     values: '1+0x5'
   promql_expr_test:
   - eval_time: 5m
     expr: node_namespace_pod_container:container_memory_swap
     exp_samples:
     - value: 1.0e+3
-      labels: 'node_namespace_pod_container:container_memory_swap{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",node="node1",pod="alertmanager-main-0",service="kubelet"}'
+      labels: 'node_namespace_pod_container:container_memory_swap{container="alertmanager",endpoint="https",id="/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3426a9c5_53d6_4736_9ca8_f575828e3e4b.slice/crio-f0d7fb2c909605aad16946ff065a42b25cdcdb812459e712ecdd6bce8a3ed6cb.scope",image="quay.io/prometheus/alertmanager:latest",instance="instance1",job="cadvisor",name="name1",cluster="kubernetes",namespace="monitoring",k8s_node_name="node1",pod="alertmanager-main-0",service="kubelet"}'
 
 - name: Current unequal desired and not progressing
   interval: 1m
@@ -1125,7 +1120,9 @@ tests:
 
 - interval: 1m
   input_series:
-  - series: 'kubelet_certificate_manager_client_ttl_seconds{job="kubelet",cluster="kubernetes",namespace="monitoring",node="minikube"}'
+  - series: 'target_info{job="kubelet",instance="10.0.2.15:10250",k8s_node_name="minikube"}'
+    values: '1x1'
+  - series: 'kubelet_certificate_manager_client_ttl_seconds{job="kubelet",instance="10.0.2.15:10250",cluster="kubernetes",namespace="monitoring"}'
     values: '86400-60x1'
   alert_rule_test:
   - eval_time: 0m
@@ -1135,7 +1132,8 @@ tests:
         job: kubelet
         namespace: monitoring
         cluster: kubernetes
-        node: minikube
+        instance: 10.0.2.15:10250
+        k8s_node_name: minikube
         severity: warning
       exp_annotations:
         summary: "Kubelet client certificate is about to expire."
@@ -1148,7 +1146,8 @@ tests:
         job: kubelet
         namespace: monitoring
         cluster: kubernetes
-        node: minikube
+        instance: 10.0.2.15:10250
+        k8s_node_name: minikube
         severity: warning
       exp_annotations:
         summary: "Kubelet client certificate is about to expire."
@@ -1158,7 +1157,8 @@ tests:
         job: kubelet
         namespace: monitoring
         cluster: kubernetes
-        node: minikube
+        instance: 10.0.2.15:10250
+        k8s_node_name: minikube
         severity: critical
       exp_annotations:
         summary: "Kubelet client certificate is about to expire."
@@ -1167,7 +1167,9 @@ tests:
 
 - interval: 1m
   input_series:
-  - series: 'kubelet_certificate_manager_server_ttl_seconds{job="kubelet",cluster="kubernetes",namespace="monitoring",node="minikube"}'
+  - series: 'target_info{job="kubelet",instance="10.0.2.15:10250",k8s_node_name="minikube"}'
+    values: '1x1'
+  - series: 'kubelet_certificate_manager_server_ttl_seconds{job="kubelet",instance="10.0.2.15:10250",cluster="kubernetes",namespace="monitoring"}'
     values: '86400-60x1'
   alert_rule_test:
   - eval_time: 0m
@@ -1177,7 +1179,8 @@ tests:
         job: kubelet
         namespace: monitoring
         cluster: kubernetes
-        node: minikube
+        instance: 10.0.2.15:10250
+        k8s_node_name: minikube
         severity: warning
       exp_annotations:
         summary: "Kubelet server certificate is about to expire."
@@ -1190,7 +1193,8 @@ tests:
         job: kubelet
         namespace: monitoring
         cluster: kubernetes
-        node: minikube
+        instance: 10.0.2.15:10250
+        k8s_node_name: minikube
         severity: warning
       exp_annotations:
         summary: "Kubelet server certificate is about to expire."
@@ -1200,7 +1204,8 @@ tests:
         job: kubelet
         namespace: monitoring
         cluster: kubernetes
-        node: minikube
+        instance: 10.0.2.15:10250
+        k8s_node_name: minikube
         severity: critical
       exp_annotations:
         summary: "Kubelet server certificate is about to expire."
@@ -1209,7 +1214,14 @@ tests:
 
 - interval: 1m
   input_series:
-  - series: 'kubelet_certificate_manager_client_expiration_renew_errors{job="kubelet",cluster="kubernetes",namespace="monitoring",node="minikube"}'
+  - series: 'target_info{job="kubelet",instance="10.0.2.15:10250",k8s_node_name="minikube"}'
+    values: '1x20'
+  - series: 'kubelet_certificate_manager_client_expiration_renew_errors{job="kubelet",instance="10.0.2.15:10250",cluster="kubernetes",namespace="monitoring"}'
+    values: '0+1x20'
+  # A kubelet whose resource has no node: its alert fires all the same.
+  - series: 'target_info{job="kubelet",instance="10.0.2.16:10250"}'
+    values: '1x20'
+  - series: 'kubelet_certificate_manager_client_expiration_renew_errors{job="kubelet",instance="10.0.2.16:10250",cluster="kubernetes",namespace="monitoring"}'
     values: '0+1x20'
   alert_rule_test:
   - eval_time: 16m
@@ -1219,17 +1231,30 @@ tests:
         job: kubelet
         namespace: monitoring
         cluster: kubernetes
-        node: minikube
+        instance: 10.0.2.15:10250
+        k8s_node_name: minikube
         severity: warning
       exp_annotations:
         summary: "Kubelet has failed to renew its client certificate."
         description: 'Kubelet on node minikube has failed to renew its client certificate (5 errors in the last 5 minutes).'
         runbook_url: https://github.com/kubernetes-sigs/kubernetes-mixin/tree/master/runbook.md#alert-name-kubeletclientcertificaterenewalerrors
+    - exp_labels:
+        job: kubelet
+        instance: 10.0.2.16:10250
+        namespace: monitoring
+        cluster: kubernetes
+        severity: warning
+      exp_annotations:
+        summary: "Kubelet has failed to renew its client certificate."
+        description: 'Kubelet on node  has failed to renew its client certificate (5 errors in the last 5 minutes).'
+        runbook_url: https://github.com/kubernetes-sigs/kubernetes-mixin/tree/master/runbook.md#alert-name-kubeletclientcertificaterenewalerrors
 
 
 - interval: 1m
   input_series:
-  - series: 'kubelet_server_expiration_renew_errors{job="kubelet",cluster="kubernetes",namespace="monitoring",node="minikube"}'
+  - series: 'target_info{job="kubelet",instance="10.0.2.15:10250",k8s_node_name="minikube"}'
+    values: '1x20'
+  - series: 'kubelet_server_expiration_renew_errors{job="kubelet",instance="10.0.2.15:10250",cluster="kubernetes",namespace="monitoring"}'
     values: '0+1x20'
   alert_rule_test:
   - eval_time: 16m
@@ -1239,7 +1264,8 @@ tests:
         job: kubelet
         namespace: monitoring
         cluster: kubernetes
-        node: minikube
+        instance: 10.0.2.15:10250
+        k8s_node_name: minikube
         severity: warning
       exp_annotations:
         summary: "Kubelet has failed to renew its server certificate."

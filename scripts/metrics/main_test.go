@@ -52,6 +52,22 @@ func TestCollectExpressionMetrics(t *testing.T) {
 	}
 }
 
+// A query with info() needs target_info, which it reads without naming it.
+func TestCollectExpressionMetrics_Info(t *testing.T) {
+	metrics := map[string]struct{}{}
+	expression := `info(rate(container_cpu_usage_seconds_total[5m]), {k8s_node_name=~".+"})`
+	if err := collectExpressionMetrics(expression, metrics); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct{}{
+		"container_cpu_usage_seconds_total": {},
+		"target_info":                       {},
+	}
+	if !reflect.DeepEqual(metrics, want) {
+		t.Fatalf("metrics = %v, want %v", metrics, want)
+	}
+}
+
 func TestUnwrapTemplateQuery(t *testing.T) {
 	query := `label_values(metric_name{label=~"a,b"}, instance)`
 	got, ok := unwrapTemplateQuery(query)

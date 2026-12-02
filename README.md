@@ -19,6 +19,8 @@ limitations under the License. -->
 
 A set of Grafana dashboards and Prometheus alerts for Kubernetes.
 
+**This branch is a variant for metrics sent over OTLP.** It takes each series' node from the resource the series was sent with, through PromQL's `info()`, rather than by joining kube-state-metrics' `kube_pod_info` or the kubelet's `kubelet_node_name`. It names the node `k8s_node_name`, as OTLP's translation names the resource attribute `k8s.node.name`. See [Nodes from OpenTelemetry resources](#nodes-from-opentelemetry-resources).
+
 This repository was transferred from [`kubernetes-monitoring/kubernetes-mixin`](https://github.com/kubernetes-monitoring/kubernetes-mixin) to [`kubernetes-sigs/kubernetes-mixin`](https://github.com/kubernetes-sigs/kubernetes-mixin). Please reference `github.com/kubernetes-sigs/kubernetes-mixin` in your mixins going forward. Existing references to `github.com/kubernetes-monitoring/kubernetes-mixin` continue to work via GitHub's transfer redirects.
 
 ## Local development
@@ -255,33 +257,37 @@ Kubernetes-mixin can support dashboards across multiple clusters. You need eithe
     clusterLabel: '<your cluster label>',
 ```
 
-## Nodes from OpenTelemetry resources with `info()`
+## Nodes from OpenTelemetry resources
 
-When metrics are sent over OTLP, each series' resource can carry the node the series came from, as the attribute `k8s.node.name`. The mixin can then take the node from there, with PromQL's [`info()`](https://prometheus.io/docs/prometheus/latest/querying/functions/#info), rather than by joining kube-state-metrics' `kube_pod_info` or the kubelet's `kubelet_node_name`:
+When metrics are sent over OTLP, each series' resource can carry the node the series came from, as the attribute `k8s.node.name`. This variant takes the node from there with PromQL's [`info()`](https://prometheus.io/docs/prometheus/latest/querying/functions/#info), in place of the joins with `kube_pod_info` and `kubelet_node_name`, and gives it as the label `k8s_node_name`, which `nodeLabel` in the config sets.
 
-```jsonnet
-    useInfoForNodes: true,
-    // The data label with the node, if your OTLP translation names it otherwise.
-    infoNodeLabel: 'k8s_node_name',
-```
+What changes:
 
-That changes these rules and alerts:
+- **Recording rules:** the cAdvisor rules `node_namespace_pod_container:*`, `node:node_num_cpu:sum`, `node:node_cpu_utilization:ratio_rate5m` and the kubelet's PLEG quantiles. The helper rule `node_namespace_pod:kube_pod_info:` is gone.
+- **Alerts:** `KubeletTooManyPods`, `KubeNodeEviction`, `KubeletPodStartUpLatencyHigh` and `KubeletPlegDurationHigh`, and the kubelet's six certificate alerts, which name the node in their descriptions.
+- **Dashboards:** the two node dashboards, Compute Resources / Node (Pods) and Compute Resources / Nodes Overview.
 
-- the cAdvisor recording rules `node_namespace_pod_container:*`;
-- `node:node_num_cpu:sum` and `node:node_cpu_utilization:ratio_rate5m`;
-- the kubelet's `node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile`;
-- the alerts `KubeletTooManyPods` and `KubeNodeEviction`.
+How they behave:
 
-They still give the node as the label `node`, so the dashboards and the other alerts work unchanged. They drop a series whose resource has no node, as the joins drop one that `kube_pod_info` has no node for. They differ from the joins in two ways:
-
+- **A series whose resource has no node is dropped,** as the joins drop one that `kube_pod_info` has no node for. The certificate alerts keep it, so that an alert never goes missing for lack of a node.
 - **A series takes the node of its own resource,** so it doesn't depend on kube-state-metrics. A series keeps its node whenever `kube_pod_info` lacks its pod, as when kube-state-metrics is missing a shard.
 - **`node:node_num_cpu:sum` counts each node's distinct CPUs.** Over OTLP, nothing marks a stopped series stale. So while a node's node-exporter pod is replaced, the old pod's series stay visible for the lookback beside the new pod's.
+- **Node-exporter's and the kubelet's series need no `node` label from relabelling.**
 
-The joins between kube-state-metrics' series stay as they are. `info()` gives the resource of what sent a series, and kube-state-metrics' series describe other objects than kube-state-metrics.
+kube-state-metrics' node series keep their own label `node`, since they describe nodes rather than come from them. Three queries rename it to `k8s_node_name` where they meet the series above: `KubeletTooManyPods`, and the nodes overview's CPU and memory utilisation. The node dashboard's `$node` variable still comes from `kube_node_info`, whose values are the node names.
 
-`info()` is experimental in Prometheus, behind `--enable-feature=promql-experimental-functions`. Prometheus finds a series' resource in `target_info`, which its OTLP receiver writes with the series' `job` and `instance` and the resource's attributes as labels.
+These stay as they are:
 
-`make generate` renders the rules and alerts with the switch on as `prometheus_rules_info.yaml` and `prometheus_alerts_info.yaml`, and `make test` runs their tests in `tests/info`.
+- the joins between kube-state-metrics' series, such as the requests and limits rules, which describe other objects than what sent them;
+- the networking dashboards' joins with `kube_pod_info`, which filter out host-network pods;
+- the workload rules over `kube_pod_owner`, which would need each pod's owners on its resource.
+
+`info()` is experimental in Prometheus, behind `--enable-feature=promql-experimental-functions`, and `make test` runs promtool with it. Prometheus finds a series' resource in `target_info`, which its OTLP receiver writes with the series' `job` and `instance` and the resource's attributes as labels. Not every linter's PromQL parser enables `info()`:
+
+- `.lint` excludes the dashboards' `info()` panels from the dashboard linter's PromQL rule;
+- `.pint.hcl` turns pint's regexp check off for the certificate alerts, whose `info()` matches any node.
+
+The tag `use-info-for-nodes-switch` keeps an earlier version, which takes the node from resources behind the switch `useInfoForNodes`, beside the joins, and keeps the label `node`.
 
 ## Customising the mixin
 

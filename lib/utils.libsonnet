@@ -72,24 +72,6 @@
         },
       },
 
-  // nodeFromInfo is expr, an instant vector, with each series' node from the resource it was sent with, as the label
-  // node, as the joins with kube_pod_info or kubelet_node_name give it, for config.useInfoForNodes. A series without
-  // a node is dropped, as the joins drop it. Lines after the first are indented by indent, for the query it's put in.
-  nodeFromInfo(config, expr, indent=0)::
-    local query = |||
-      label_replace(
-        label_replace(
-          # Each series' node, from its resource's target_info. One without a node is dropped, as by the joins.
-          info(%(expr)s, {%(infoNodeLabel)s=~".+"}),
-          # As the label node, as the joins give it.
-          "node", "$1", "%(infoNodeLabel)s", "(.+)"
-        ),
-        # Without the resource's own label, which the joins don't give.
-        "%(infoNodeLabel)s", "", "", ""
-      )
-    ||| % (config { expr: expr });
-    std.join('\n' + std.repeat(' ', indent), std.split(std.rstripChars(query, '\n'), '\n')),
-
   // if showMultiCluster is true in config, return the string, otherwise return an empty string
   ifShowMultiCluster(config, string)::
     if config.showMultiCluster then string else '',

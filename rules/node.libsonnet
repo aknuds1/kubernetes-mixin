@@ -13,13 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-local utils = import '../lib/utils.libsonnet';
-
 {
   _config+:: {
-    kubeStateMetricsSelector: 'job="kube-state-metrics"',
     nodeExporterSelector: 'job="node-exporter"',
-    podLabel: 'pod',
   },
 
   prometheusRules+:: {
@@ -28,36 +24,15 @@ local utils = import '../lib/utils.libsonnet';
         name: 'node.rules',
         rules: [
           {
-            // This rule results in the tuples (node, namespace, instance) => 1.
-            // It is used to calculate per-node metrics, given namespace & instance.
-            // We use the topk() aggregator to ensure that each (namespace,
-            // instance) tuple is only associated to one node and thus avoid
-            // "many-to-many matching not allowed" errors when joining with
-            // other timeseries on (namespace, instance). See node:node_num_cpu:sum
-            // below for instance.
-            record: 'node_namespace_pod:kube_pod_info:',
-            expr: |||
-              topk by(%(clusterLabel)s, namespace, %(podLabel)s) (1,
-                max by (%(clusterLabel)s, node, namespace, %(podLabel)s) (
-                  label_replace(kube_pod_info{%(kubeStateMetricsSelector)s,node!=""}, "%(podLabel)s", "$1", "pod", "(.*)")
-              ))
-            ||| % $._config,
-          },
-          {
             // This rule gives the number of CPUs per node.
             record: 'node:node_num_cpu:sum',
-            expr: if $._config.useInfoForNodes then |||
-              count by (%(clusterLabel)s, node) (
+            expr: |||
+              count by (%(clusterLabel)s, %(nodeLabel)s) (
                 # Distinct CPUs: a replaced node-exporter pod's series stay for the lookback beside its successor's.
-                count by (%(clusterLabel)s, node, cpu) (
-                  %(series)s
+                count by (%(clusterLabel)s, %(nodeLabel)s, cpu) (
+                  # The node from each series' resource, dropping a series without one.
+                  info(node_cpu_seconds_total{mode="idle",%(nodeExporterSelector)s}, {%(nodeLabel)s=~".+"})
                 )
-              )
-            ||| % ($._config { series: utils.nodeFromInfo($._config, 'node_cpu_seconds_total{mode="idle",%(nodeExporterSelector)s}' % $._config, 4) }) else |||
-              count by (%(clusterLabel)s, node) (
-                node_cpu_seconds_total{mode="idle",%(nodeExporterSelector)s}
-                * on (%(clusterLabel)s, namespace, %(podLabel)s) group_left(node)
-                topk by(%(clusterLabel)s, namespace, %(podLabel)s) (1, node_namespace_pod:kube_pod_info:)
               )
             ||| % $._config,
           },
@@ -79,16 +54,11 @@ local utils = import '../lib/utils.libsonnet';
           {
             // This rule gives cpu utilization per node.
             record: 'node:node_cpu_utilization:ratio_rate5m',
-            expr: if $._config.useInfoForNodes then |||
-              avg by (%(clusterLabel)s, node) (
+            expr: |||
+              avg by (%(clusterLabel)s, %(nodeLabel)s) (
                 sum without (mode) (
-                  %(series)s
-                )
-              )
-            ||| % ($._config { series: utils.nodeFromInfo($._config, 'rate(node_cpu_seconds_total{mode!="idle",mode!="iowait",mode!="steal",%(nodeExporterSelector)s}[5m])' % $._config, 4) }) else |||
-              avg by (%(clusterLabel)s, node) (
-                sum without (mode) (
-                  rate(node_cpu_seconds_total{mode!="idle",mode!="iowait",mode!="steal",%(nodeExporterSelector)s}[5m])
+                  # The node from each series' resource, dropping a series without one.
+                  info(rate(node_cpu_seconds_total{mode!="idle",mode!="iowait",mode!="steal",%(nodeExporterSelector)s}[5m]), {%(nodeLabel)s=~".+"})
                 )
               )
             ||| % $._config,

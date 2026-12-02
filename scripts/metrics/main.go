@@ -83,8 +83,12 @@ func fatal(err error) {
 	os.Exit(1)
 }
 
+// parserOptions parse the rules' and dashboards' queries, which take nodes from resources with info(), an experimental
+// function.
+var parserOptions = parser.Options{EnableExperimentalFunctions: true}
+
 func collectRuleMetrics(path string, metrics, recordedMetrics map[string]struct{}) error {
-	promParser := parser.NewParser(parser.Options{})
+	promParser := parser.NewParser(parserOptions)
 	groups, errs := rulefmt.ParseFile(path, false, model.UTF8Validation, promParser, nil)
 	if len(errs) > 0 {
 		return errors.Join(errs...)
@@ -211,7 +215,7 @@ func lastTopLevelComma(value string) int {
 
 func collectExpressionMetrics(expression string, metrics map[string]struct{}) error {
 	expression = grafanaDuration.ReplaceAllString(expression, "5m")
-	promParser := parser.NewParser(parser.Options{})
+	promParser := parser.NewParser(parserOptions)
 	expr, err := promParser.ParseExpr(expression)
 	if err != nil {
 		return fmt.Errorf("parse PromQL %q: %w", expression, err)
@@ -220,6 +224,10 @@ func collectExpressionMetrics(expression string, metrics map[string]struct{}) er
 		selector, ok := node.(*parser.VectorSelector)
 		if ok && selector.Name != "" {
 			metrics[selector.Name] = struct{}{}
+		}
+		// info() reads target_info, which the query doesn't select by name.
+		if call, ok := node.(*parser.Call); ok && call.Func.Name == "info" {
+			metrics["target_info"] = struct{}{}
 		}
 		return nil
 	})

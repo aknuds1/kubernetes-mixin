@@ -43,26 +43,28 @@
 
   // Per-node utilisation
   cpuUtilizationPerNode(config):: |||
-    sum by (node) (node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{%(clusterLabel)s="$cluster"})
+    sum by (%(nodeLabel)s) (node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{%(clusterLabel)s="$cluster"})
     /
-    sum by (node) (kube_node_status_allocatable{%(clusterLabel)s="$cluster", %(kubeStateMetricsSelector)s, resource="cpu"})
+    # kube-state-metrics' node, under the label the series' resources give it.
+    sum by (%(nodeLabel)s) (label_replace(kube_node_status_allocatable{%(clusterLabel)s="$cluster", %(kubeStateMetricsSelector)s, resource="cpu"}, "%(nodeLabel)s", "$1", "node", "(.+)"))
   ||| % config,
 
   memoryUtilizationPerNode(config):: |||
-    sum by (node) (node_namespace_pod_container:container_memory_working_set_bytes{%(clusterLabel)s="$cluster", container!=""})
+    sum by (%(nodeLabel)s) (node_namespace_pod_container:container_memory_working_set_bytes{%(clusterLabel)s="$cluster", container!=""})
     /
-    sum by (node) (kube_node_status_allocatable{%(clusterLabel)s="$cluster", %(kubeStateMetricsSelector)s, resource="memory"})
+    # kube-state-metrics' node, under the label the series' resources give it.
+    sum by (%(nodeLabel)s) (label_replace(kube_node_status_allocatable{%(clusterLabel)s="$cluster", %(kubeStateMetricsSelector)s, resource="memory"}, "%(nodeLabel)s", "$1", "node", "(.+)"))
   ||| % config,
 
   memoryCompactionStallRatePerNode(config)::
-    'sum by (node) (rate(node_vmstat_compact_stall{%(clusterLabel)s="$cluster", %(nodeExporterSelector)s}[%(grafanaIntervalVar)s]))' % config,
+    'sum by (%(nodeLabel)s) (info(rate(node_vmstat_compact_stall{%(clusterLabel)s="$cluster", %(nodeExporterSelector)s}[%(grafanaIntervalVar)s]), {%(nodeLabel)s=~".+"}))' % config,
 
   memoryCompactionFailRatePerNode(config)::
-    'sum by (node) (rate(node_vmstat_compact_fail{%(clusterLabel)s="$cluster", %(nodeExporterSelector)s}[%(grafanaIntervalVar)s]))' % config,
+    'sum by (%(nodeLabel)s) (info(rate(node_vmstat_compact_fail{%(clusterLabel)s="$cluster", %(nodeExporterSelector)s}[%(grafanaIntervalVar)s]), {%(nodeLabel)s=~".+"}))' % config,
 
   memoryCompactionSuccessRatePerNode(config)::
-    'sum by (node) (rate(node_vmstat_compact_success{%(clusterLabel)s="$cluster", %(nodeExporterSelector)s}[%(grafanaIntervalVar)s]))' % config,
+    'sum by (%(nodeLabel)s) (info(rate(node_vmstat_compact_success{%(clusterLabel)s="$cluster", %(nodeExporterSelector)s}[%(grafanaIntervalVar)s]), {%(nodeLabel)s=~".+"}))' % config,
 
   memoryCompactionDaemonWakeRatePerNode(config)::
-    'sum by (node) (rate(node_vmstat_compact_daemon_wake{%(clusterLabel)s="$cluster", %(nodeExporterSelector)s}[%(grafanaIntervalVar)s]))' % config,
+    'sum by (%(nodeLabel)s) (info(rate(node_vmstat_compact_daemon_wake{%(clusterLabel)s="$cluster", %(nodeExporterSelector)s}[%(grafanaIntervalVar)s]), {%(nodeLabel)s=~".+"}))' % config,
 }

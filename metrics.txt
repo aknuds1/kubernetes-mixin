@@ -138,6 +138,7 @@ scheduler_volume_scheduling_duration_seconds_count
 storage_operation_duration_seconds_bucket
 storage_operation_duration_seconds_count
 storage_operation_errors_total
+target_info
 up
 volume_manager_total_volumes
 windows_container_available

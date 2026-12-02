@@ -95,27 +95,15 @@ local utils = import '../lib/utils.libsonnet';
             alert: 'KubeletTooManyPods',
             // Some node has a capacity of 1 like AWS's Fargate and only exists while a pod is running on it.
             // We have to ignore this special node in the KubeletTooManyPods alert.
-            expr: if $._config.useInfoForNodes then |||
-              max by (%(clusterLabel)s, instance, node) (
-                %(series)s
+            expr: |||
+              max by (%(clusterLabel)s, instance, %(nodeLabel)s) (
+                # The node from each series' resource, dropping a series without one.
+                info(kubelet_running_pods{%(kubeletSelector)s} > 1, {%(nodeLabel)s=~".+"})
               )
-              / on (%(clusterLabel)s, node) group_left()
-              max by (%(clusterLabel)s, node) (
-                kube_node_status_capacity{%(kubeStateMetricsSelector)s, resource="pods"} != 1
-              ) > 0.95
-            ||| % ($._config { series: utils.nodeFromInfo($._config, 'kubelet_running_pods{%(kubeletSelector)s} > 1' % $._config, 2) }) else |||
-              (
-                max by (%(clusterLabel)s, instance) (
-                  kubelet_running_pods{%(kubeletSelector)s} > 1
-                )
-                * on (%(clusterLabel)s, instance) group_left(node)
-                max by (%(clusterLabel)s, instance, node) (
-                  kubelet_node_name{%(kubeletSelector)s}
-                )
-              )
-              / on (%(clusterLabel)s, node) group_left()
-              max by (%(clusterLabel)s, node) (
-                kube_node_status_capacity{%(kubeStateMetricsSelector)s, resource="pods"} != 1
+              / on (%(clusterLabel)s, %(nodeLabel)s) group_left()
+              max by (%(clusterLabel)s, %(nodeLabel)s) (
+                # kube-state-metrics' node, under the label the kubelet's resource gives it.
+                label_replace(kube_node_status_capacity{%(kubeStateMetricsSelector)s, resource="pods"} != 1, "%(nodeLabel)s", "$1", "node", "(.+)")
               ) > 0.95
             ||| % $._config,
             'for': '15m',
@@ -123,7 +111,8 @@ local utils = import '../lib/utils.libsonnet';
               severity: 'info',
             },
             annotations: {
-              description: "Kubelet '{{ $labels.node }}' is running at {{ $value | humanizePercentage }} of its Pod capacity%s." % [
+              description: "Kubelet '{{ $labels.%s }}' is running at {{ $value | humanizePercentage }} of its Pod capacity%s." % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet is running at capacity.',
@@ -149,16 +138,10 @@ local utils = import '../lib/utils.libsonnet';
           },
           {
             alert: 'KubeNodeEviction',
-            expr: if $._config.useInfoForNodes then |||
-              sum by (%(clusterLabel)s, eviction_signal, instance, node) (
-                %(series)s
-              )
-              > %(KubeNodeEvictionRateThreshold)s
-            ||| % ($._config { series: utils.nodeFromInfo($._config, 'rate(kubelet_evictions{%(kubeletSelector)s}[15m])' % $._config, 2) }) else |||
-              sum(rate(kubelet_evictions{%(kubeletSelector)s}[15m])) by(%(clusterLabel)s, eviction_signal, instance)
-              * on (%(clusterLabel)s, instance) group_left(node)
-              max by (%(clusterLabel)s, instance, node) (
-                kubelet_node_name{%(kubeletSelector)s}
+            expr: |||
+              sum by (%(clusterLabel)s, eviction_signal, instance, %(nodeLabel)s) (
+                # The node from each series' resource, dropping a series without one.
+                info(rate(kubelet_evictions{%(kubeletSelector)s}[15m]), {%(nodeLabel)s=~".+"})
               )
               > %(KubeNodeEvictionRateThreshold)s
             ||| % $._config,
@@ -167,7 +150,8 @@ local utils = import '../lib/utils.libsonnet';
             },
             'for': '0s',
             annotations: {
-              description: 'Node {{ $labels.node }}%s is evicting Pods due to {{ $labels.eviction_signal }}.  Eviction occurs when eviction thresholds are crossed, typically caused by Pods exceeding RAM/ephemeral-storage limits.' % [
+              description: 'Node {{ $labels.%s }}%s is evicting Pods due to {{ $labels.eviction_signal }}.  Eviction occurs when eviction thresholds are crossed, typically caused by Pods exceeding RAM/ephemeral-storage limits.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Node is evicting pods.',
@@ -183,7 +167,8 @@ local utils = import '../lib/utils.libsonnet';
               severity: 'warning',
             },
             annotations: {
-              description: 'The Kubelet Pod Lifecycle Event Generator has a 99th percentile duration of {{ $value }} seconds on node {{ $labels.node }}%s.' % [
+              description: 'The Kubelet Pod Lifecycle Event Generator has a 99th percentile duration of {{ $value }} seconds on node {{ $labels.%s }}%s.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet Pod Lifecycle Event Generator is taking too long to relist.',
@@ -193,15 +178,15 @@ local utils = import '../lib/utils.libsonnet';
             alert: 'KubeletPodStartUpLatencyHigh',
             expr: |||
               histogram_quantile(0.99,
-                sum by (%(clusterLabel)s, instance, le) (
-                  topk by (%(clusterLabel)s, instance, le, operation_type) (1,
-                    rate(kubelet_pod_worker_duration_seconds_bucket{%(kubeletSelector)s}[5m])
+                sum by (%(clusterLabel)s, instance, le, %(nodeLabel)s) (
+                  # The node from each series' resource, dropping a series without one.
+                  info(
+                    topk by (%(clusterLabel)s, instance, le, operation_type) (1,
+                      rate(kubelet_pod_worker_duration_seconds_bucket{%(kubeletSelector)s}[5m])
+                    ),
+                    {%(nodeLabel)s=~".+"}
                   )
                 )
-              )
-              * on(%(clusterLabel)s, instance) group_left(node)
-              topk by (%(clusterLabel)s, instance, node) (1,
-                kubelet_node_name{%(kubeletSelector)s}
               )
               > 60
             ||| % $._config,
@@ -210,7 +195,8 @@ local utils = import '../lib/utils.libsonnet';
               severity: 'warning',
             },
             annotations: {
-              description: 'Kubelet Pod startup 99th percentile latency is {{ $value }} seconds on node {{ $labels.node }}%s.' % [
+              description: 'Kubelet Pod startup 99th percentile latency is {{ $value }} seconds on node {{ $labels.%s }}%s.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet Pod startup latency is too high.',
@@ -219,13 +205,15 @@ local utils = import '../lib/utils.libsonnet';
           {
             alert: 'KubeletClientCertificateExpiration',
             expr: |||
-              kubelet_certificate_manager_client_ttl_seconds < %(kubeletCertExpirationWarningSeconds)s
+              # The node from each series' resource, for the description; matching any value keeps a series without one.
+              info(kubelet_certificate_manager_client_ttl_seconds, {%(nodeLabel)s=~".*"}) < %(kubeletCertExpirationWarningSeconds)s
             ||| % $._config,
             labels: {
               severity: 'warning',
             },
             annotations: {
-              description: 'Client certificate for Kubelet on node {{ $labels.node }} expires in {{ $value | humanizeDuration }}%s.' % [
+              description: 'Client certificate for Kubelet on node {{ $labels.%s }} expires in {{ $value | humanizeDuration }}%s.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet client certificate is about to expire.',
@@ -234,13 +222,15 @@ local utils = import '../lib/utils.libsonnet';
           {
             alert: 'KubeletClientCertificateExpiration',
             expr: |||
-              kubelet_certificate_manager_client_ttl_seconds < %(kubeletCertExpirationCriticalSeconds)s
+              # The node from each series' resource, for the description; matching any value keeps a series without one.
+              info(kubelet_certificate_manager_client_ttl_seconds, {%(nodeLabel)s=~".*"}) < %(kubeletCertExpirationCriticalSeconds)s
             ||| % $._config,
             labels: {
               severity: 'critical',
             },
             annotations: {
-              description: 'Client certificate for Kubelet on node {{ $labels.node }} expires in {{ $value | humanizeDuration }}%s.' % [
+              description: 'Client certificate for Kubelet on node {{ $labels.%s }} expires in {{ $value | humanizeDuration }}%s.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet client certificate is about to expire.',
@@ -249,13 +239,15 @@ local utils = import '../lib/utils.libsonnet';
           {
             alert: 'KubeletServerCertificateExpiration',
             expr: |||
-              kubelet_certificate_manager_server_ttl_seconds < %(kubeletCertExpirationWarningSeconds)s
+              # The node from each series' resource, for the description; matching any value keeps a series without one.
+              info(kubelet_certificate_manager_server_ttl_seconds, {%(nodeLabel)s=~".*"}) < %(kubeletCertExpirationWarningSeconds)s
             ||| % $._config,
             labels: {
               severity: 'warning',
             },
             annotations: {
-              description: 'Server certificate for Kubelet on node {{ $labels.node }} expires in {{ $value | humanizeDuration }}%s.' % [
+              description: 'Server certificate for Kubelet on node {{ $labels.%s }} expires in {{ $value | humanizeDuration }}%s.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet server certificate is about to expire.',
@@ -264,13 +256,15 @@ local utils = import '../lib/utils.libsonnet';
           {
             alert: 'KubeletServerCertificateExpiration',
             expr: |||
-              kubelet_certificate_manager_server_ttl_seconds < %(kubeletCertExpirationCriticalSeconds)s
+              # The node from each series' resource, for the description; matching any value keeps a series without one.
+              info(kubelet_certificate_manager_server_ttl_seconds, {%(nodeLabel)s=~".*"}) < %(kubeletCertExpirationCriticalSeconds)s
             ||| % $._config,
             labels: {
               severity: 'critical',
             },
             annotations: {
-              description: 'Server certificate for Kubelet on node {{ $labels.node }} expires in {{ $value | humanizeDuration }}%s.' % [
+              description: 'Server certificate for Kubelet on node {{ $labels.%s }} expires in {{ $value | humanizeDuration }}%s.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet server certificate is about to expire.',
@@ -279,14 +273,16 @@ local utils = import '../lib/utils.libsonnet';
           {
             alert: 'KubeletClientCertificateRenewalErrors',
             expr: |||
-              increase(kubelet_certificate_manager_client_expiration_renew_errors[5m]) > 0
+              # The node from each series' resource, for the description; matching any value keeps a series without one.
+              info(increase(kubelet_certificate_manager_client_expiration_renew_errors[5m]), {%(nodeLabel)s=~".*"}) > 0
             ||| % $._config,
             labels: {
               severity: 'warning',
             },
             'for': '15m',
             annotations: {
-              description: 'Kubelet on node {{ $labels.node }} has failed to renew its client certificate ({{ $value | humanize }} errors in the last 5 minutes)%s.' % [
+              description: 'Kubelet on node {{ $labels.%s }} has failed to renew its client certificate ({{ $value | humanize }} errors in the last 5 minutes)%s.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet has failed to renew its client certificate.',
@@ -295,14 +291,16 @@ local utils = import '../lib/utils.libsonnet';
           {
             alert: 'KubeletServerCertificateRenewalErrors',
             expr: |||
-              increase(kubelet_server_expiration_renew_errors[5m]) > 0
+              # The node from each series' resource, for the description; matching any value keeps a series without one.
+              info(increase(kubelet_server_expiration_renew_errors[5m]), {%(nodeLabel)s=~".*"}) > 0
             ||| % $._config,
             labels: {
               severity: 'warning',
             },
             'for': '15m',
             annotations: {
-              description: 'Kubelet on node {{ $labels.node }} has failed to renew its server certificate ({{ $value | humanize }} errors in the last 5 minutes)%s.' % [
+              description: 'Kubelet on node {{ $labels.%s }} has failed to renew its server certificate ({{ $value | humanize }} errors in the last 5 minutes)%s.' % [
+                $._config.nodeLabel,
                 utils.ifShowMultiCluster($._config, ' on cluster {{ $labels.%(clusterLabel)s }}' % $._config),
               ],
               summary: 'Kubelet has failed to renew its server certificate.',

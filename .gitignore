@@ -1,7 +1,5 @@
 prometheus_alerts.yaml
 prometheus_rules.yaml
-prometheus_alerts_info.yaml
-prometheus_rules_info.yaml
 dashboards_out
 vendor
 tmp

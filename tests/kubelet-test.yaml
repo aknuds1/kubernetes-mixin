@@ -28,20 +28,19 @@ tests:
     values: '0+60x5'
   - series: 'kubelet_pleg_relist_duration_seconds_count{cluster="cluster",instance="ip-172-0-0-1",job="kubelet",source="kubernetes"}'
     values: '0+1x5'
-  - series: 'kubelet_node_name{cluster="cluster",node="ip-172-0-0-1",instance="ip-172-0-0-1",job="kubelet",source="kubernetes"}'
-    values: '1x5'
-  - series: 'kubelet_node_name{cluster="cluster",node="ip-172-0-0-1",instance="ip-172-0-0-1",job="kubelet",source="kubernetes2"}'
+  # The kubelet's resource, which has its node.
+  - series: 'target_info{instance="ip-172-0-0-1",job="kubelet",k8s_node_name="ip-172-0-0-1"}'
     values: '1x5'
   promql_expr_test:
   - eval_time: 5m
     expr: node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile
     exp_samples:
     - value: 0.5
-      labels: 'node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile{cluster="cluster",instance="ip-172-0-0-1", node="ip-172-0-0-1", quantile="0.5"}'
+      labels: 'node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile{cluster="cluster",instance="ip-172-0-0-1", k8s_node_name="ip-172-0-0-1", quantile="0.5"}'
     - value: 0.9
-      labels: 'node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile{cluster="cluster",instance="ip-172-0-0-1", node="ip-172-0-0-1", quantile="0.9"}'
+      labels: 'node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile{cluster="cluster",instance="ip-172-0-0-1", k8s_node_name="ip-172-0-0-1", quantile="0.9"}'
     - value: 0.99
-      labels: 'node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile{cluster="cluster",instance="ip-172-0-0-1", node="ip-172-0-0-1", quantile="0.99"}'
+      labels: 'node_quantile:kubelet_pleg_relist_duration_seconds:histogram_quantile{cluster="cluster",instance="ip-172-0-0-1", k8s_node_name="ip-172-0-0-1", quantile="0.99"}'
 
 - name: "KubeletPodStartUpLatencyHigh alert test, including duplicate series check"
   interval: 1m
@@ -58,9 +57,8 @@ tests:
     values: '0+1x16'
   - series: 'kubelet_pod_worker_duration_seconds_count{cluster="cluster",instance="ip-172-0-0-1",job="kubelet",dupe="dupe"}'
     values: '0+1x16'
-  - series: 'kubelet_node_name{cluster="cluster",node="ip-172-0-0-1",instance="ip-172-0-0-1",job="kubelet"}'
-    values: '1x16'
-  - series: 'kubelet_node_name{cluster="cluster",node="ip-172-0-0-1",instance="ip-172-0-0-1",job="kubelet",dupe="dupe"}'
+  # The kubelet's resource, which has its node.
+  - series: 'target_info{instance="ip-172-0-0-1",job="kubelet",k8s_node_name="ip-172-0-0-1"}'
     values: '1x16'
   alert_rule_test:
   - eval_time: 15m
@@ -72,7 +70,7 @@ tests:
         severity: warning
         cluster: cluster
         instance: ip-172-0-0-1
-        node: ip-172-0-0-1
+        k8s_node_name: ip-172-0-0-1
       exp_annotations:
         summary: "Kubelet Pod startup latency is too high."
         description: "Kubelet Pod startup 99th percentile latency is 98.01 seconds on node ip-172-0-0-1."

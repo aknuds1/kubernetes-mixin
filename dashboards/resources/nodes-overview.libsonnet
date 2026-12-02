@@ -129,7 +129,7 @@ local timeSeries = g.panel.timeSeries;
             '${datasource}',
             queries.cpuUtilizationPerNode($._config),
           )
-          + prometheus.withLegendFormat('{{node}}'),
+          + prometheus.withLegendFormat('{{%(nodeLabel)s}}' % $._config),
         ]),
 
         // Memory utilization per node (percentage)
@@ -140,7 +140,7 @@ local timeSeries = g.panel.timeSeries;
             '${datasource}',
             queries.memoryUtilizationPerNode($._config),
           )
-          + prometheus.withLegendFormat('{{node}}'),
+          + prometheus.withLegendFormat('{{%(nodeLabel)s}}' % $._config),
         ]),
 
         // Memory compaction re-pack rate per node (direct stall/fail/success + kcompactd wake)
@@ -151,25 +151,25 @@ local timeSeries = g.panel.timeSeries;
             '${datasource}',
             queries.memoryCompactionStallRatePerNode($._config),
           )
-          + prometheus.withLegendFormat('stall: {{node}}'),
+          + prometheus.withLegendFormat('stall: {{%(nodeLabel)s}}' % $._config),
 
           prometheus.new(
             '${datasource}',
             queries.memoryCompactionFailRatePerNode($._config),
           )
-          + prometheus.withLegendFormat('fail: {{node}}'),
+          + prometheus.withLegendFormat('fail: {{%(nodeLabel)s}}' % $._config),
 
           prometheus.new(
             '${datasource}',
             queries.memoryCompactionSuccessRatePerNode($._config),
           )
-          + prometheus.withLegendFormat('success: {{node}}'),
+          + prometheus.withLegendFormat('success: {{%(nodeLabel)s}}' % $._config),
 
           prometheus.new(
             '${datasource}',
             queries.memoryCompactionDaemonWakeRatePerNode($._config),
           )
-          + prometheus.withLegendFormat('kcompactd wake: {{node}}'),
+          + prometheus.withLegendFormat('kcompactd wake: {{%(nodeLabel)s}}' % $._config),
         ]),
       ];
 
